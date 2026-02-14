@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bài Kiểm Tra</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="stylesheet" href="style.css">
+    <style>
+        .test-container { max-width: 800px; margin: 20px auto; background: white; padding: 30px; border-radius: 20px; box-shadow: 0 5px 15px rgba(0,0,0,0.1); }
+        .test-selector { display: flex; flex-wrap: wrap; justify-content: center; gap: 20px; margin-bottom: 30px; }
+        .test-selector select, .test-selector button { padding: 10px; font-size: 1rem; border-radius: 8px; border: 1px solid #ccc; font-family: 'Baloo 2', cursive; }
+        .question-item { text-align: left; margin-bottom: 25px; background: #f9f9f9; padding: 15px; border-radius: 10px; }
+        .question-item p { font-size: 1.2rem; font-weight: bold; }
+        .options-list { list-style: none; padding-left: 0; }
+        .options-list li { margin: 10px 0; }
+        #message { margin-top: 15px; font-weight: bold; color: #e74c3c; }
+        #result-area { text-align: center; }
+        #final-score { font-size: 3rem; color: #2ecc71; font-weight: bold; }
+        
+        /* THAY ĐỔI: Thêm kiểu cho đồng hồ */
+        #timer-container {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: #e74c3c;
+            color: white;
+            padding: 10px 20px;
+            border-radius: 10px;
+            font-size: 1.5rem;
+            font-weight: bold;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+            z-index: 1000;
+        }
+        #timer-container.running-low {
+            background: #f39c12;
+            animation: pulse 1s infinite;
+        }
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+    </style>
+</head>
+<body class="challenge-arena-bg">
+    <h1 class="page-header header-challenge">📝 Bài Kiểm Tra 📝</h1>
+
+    <div id="timer-container" style="display: none;">
+        <span id="timer">5:00</span>
+    </div>
+
+    <div class="test-container" id="selection-area">
+        <h2>Chọn Bài Kiểm Tra</h2>
+        <div class="test-selector">
+            <select id="grade-select">
+                <option value="1">Lớp 1</option><option value="2">Lớp 2</option><option value="3">Lớp 3</option>
+                <option value="4">Lớp 4</option><option value="5">Lớp 5</option><option value="6">Lớp 6</option>
+                <option value="7">Lớp 7</option><option value="8">Lớp 8</option><option value="9">Lớp 9</option>
+            </select>
+            <select id="subject-select">
+                <option value="toan">Môn Toán</option>
+                <option value="tieng-viet">Tiếng Việt</option>
+            </select>
+            <select id="difficulty-select">
+                <option value="easy">Dễ</option>
+                <option value="medium">Trung bình</option>
+                <option value="hard">Khó</option>
+            </select>
+            <button id="start-test-btn">Bắt Đầu!</button>
+        </div>
+        <p id="message"></p>
+    </div>
+
+    <div class="test-container" id="test-area" style="display: none;">
+        <h2 id="test-title"></h2>
+        <form id="test-form">
+            <div id="questions-container"></div>
+            <button type="submit" class="back-button" style="background-color: #2ecc71;">Nộp Bài</button>
+        </form>
+    </div>
+
+    <div class="test-container" id="result-area" style="display: none;">
+        <h2>Kết Quả Bài Làm</h2>
+        <p id="result-message"></p>
+        <p id="final-score"></p>
+        <button id="play-again-btn" class="back-button">Làm bài khác</button>
+    </div>
+
+    <a href="index.html" class="back-button">Về Hành Tinh</a>
+
+    <script>
+        const selectionArea = document.getElementById('selection-area');
+        const testArea = document.getElementById('test-area');
+        const resultArea = document.getElementById('result-area');
+        const startBtn = document.getElementById('start-test-btn');
+        const testForm = document.getElementById('test-form');
+        const questionsContainer = document.getElementById('questions-container');
+        const testTitle = document.getElementById('test-title');
+        const messageEl = document.getElementById('message');
+        const playAgainBtn = document.getElementById('play-again-btn');
+        
+        // --- THAY ĐỔI: Thêm biến cho đồng hồ ---
+        const timerContainer = document.getElementById('timer-container');
+        const timerDisplay = document.getElementById('timer');
+        let currentSubjectText, currentGradeText, currentDifficultyText;
+        
+        let timerInterval;
+        const MAX_TIME = 600; // 10 phút
+        let timeLeft = MAX_TIME;
+        
+        // --- THAY ĐỔI: Hàm bắt đầu và cập nhật đồng hồ ---
+        function startTimer() {
+            timeLeft = MAX_TIME;
+            timerContainer.style.display = 'block';
+            timerContainer.classList.remove('running-low');
+            updateTimerDisplay();
+
+            timerInterval = setInterval(() => {
+                timeLeft--;
+                updateTimerDisplay();
+                
+                if (timeLeft < 60 && !timerContainer.classList.contains('running-low')) {
+                    timerContainer.classList.add('running-low');
+                }
+                
+                if (timeLeft <= 0) {
+                    clearInterval(timerInterval);
+                    alert("Hết giờ! Bài của bạn sẽ được nộp tự động.");
+                    testForm.requestSubmit(); // Tự động nộp bài
+                }
+            }, 1000);
+        }
+        
+        function updateTimerDisplay() {
+            const minutes = Math.floor(timeLeft / 60).toString().padStart(2, '0');
+            const seconds = (timeLeft % 60).toString().padStart(2, '0');
+            timerDisplay.textContent = `${minutes}:${seconds}`;
+        }
+
+        startBtn.addEventListener('click', async () => {
+            const gradeSelect = document.getElementById('grade-select');
+            const subjectSelect = document.getElementById('subject-select');
+            const difficultySelect = document.getElementById('difficulty-select');
+            
+            const grade = gradeSelect.value;
+            const subject = subjectSelect.value;
+            const difficulty = difficultySelect.value;
+            
+            currentGradeText = gradeSelect.options[gradeSelect.selectedIndex].text;
+            currentSubjectText = subjectSelect.options[subjectSelect.selectedIndex].text;
+            currentDifficultyText = difficultySelect.options[difficultySelect.selectedIndex].text;
+            
+            messageEl.textContent = 'Đang tải đề...';
+            startBtn.disabled = true;
+
+            try {
+                const response = await fetch(`/api/test?subject=${subject}&grade=${grade}&difficulty=${difficulty}`);
+                if (response.status === 401) {
+                    alert('Bạn cần đăng nhập để làm bài kiểm tra!');
+                    window.location.href = '/login.html';
+                    return;
+                }
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.message);
+                
+                testTitle.textContent = `Bài kiểm tra ${currentSubjectText} ${currentGradeText} (Mức ${currentDifficultyText})`;
+                questionsContainer.innerHTML = '';
+                data.forEach((item, index) => {
+                    let optionsHTML = '<ul class="options-list">';
+                    // Sửa 'item.a' thành 'item.options'
+                    item.options.forEach(option => { 
+                        optionsHTML += `<li><label><input type="radio" name="${item.id}" value="${option}" required> ${option}</label></li>`;
+                    });
+                    optionsHTML += '</ul>';
+                    // Sửa 'item.q' thành 'item.question'
+                    questionsContainer.innerHTML += `<div class="question-item"><p>Câu ${index + 1}: ${item.question}</p>${optionsHTML}</div>`;
+                });
+                selectionArea.style.display = 'none';
+                testArea.style.display = 'block';
+                resultArea.style.display = 'none';
+                
+                // --- THAY ĐỔI: Bắt đầu đếm giờ ---
+                startTimer();
+                
+            } catch (error) {
+                messageEl.textContent = `Lỗi: ${error.message}. Có thể chưa có câu hỏi cho mục này.`;
+            } finally {
+                startBtn.disabled = false;
+            }
+        });
+
+        testForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            // --- THAY ĐỔI: Dừng đồng hồ và lấy thời gian ---
+            clearInterval(timerInterval);
+            timerContainer.style.display = 'none';
+            const timeTaken = MAX_TIME - timeLeft;
+            
+            const formData = new FormData(testForm);
+            const userAnswers = Object.fromEntries(formData.entries());
+            const activityString = `Làm bài test ${currentSubjectText} ${currentGradeText} (${currentDifficultyText})`;
+
+            try {
+                const response = await fetch('/api/submit-test', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    // --- THAY ĐỔI: Gửi cả 'timeTaken' ---
+                    body: JSON.stringify({ 
+                        answers: userAnswers,
+                        activity: activityString,
+                        timeTaken: timeTaken 
+                    })
+                });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.message);
+                
+                document.getElementById('result-message').textContent = result.message; // Server sẽ gửi thông báo có cả điểm thưởng
+                document.getElementById('final-score').textContent = `${result.score}/10`;
+                testArea.style.display = 'none';
+                resultArea.style.display = 'block';
+            } catch (error) {
+                alert(error.message);
+            }
+        });
+        
+        playAgainBtn.addEventListener('click', () => {
+            resultArea.style.display = 'none';
+            selectionArea.style.display = 'block';
+            messageEl.textContent = '';
+        });
+    </script>
+<script src="/socket.io/socket.io.js"></script>
+    <script src="global-client.js"></script>
+</body>
+</html>

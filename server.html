@@ -1,0 +1,314 @@
+// =================================================================
+// --- SERVER TRUNG TÂM CHO HÀNH TINH MƠ ƯỚC (PHIÊN BẢN HOÀN CHỈNH) ---
+// =================================================================
+const express = require('express');
+const http = require('http');
+const path = require('path');
+const { Server } = require("socket.io");
+const session = require('express-session');
+const bcrypt = require('bcrypt');
+
+// Dữ liệu câu hỏi & board game
+const { tests, maths } = require('./question-data.js');
+// Để game Cờ Tỷ Phú hoạt động, hãy tạo file monopoly-data.js và dán dữ liệu bàn cờ vào
+// const { boardData: monopolyBoardData } = require('./monopoly-data.js');
+
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server);
+
+const PORT = process.env.PORT || 3000;
+
+// --- Cấu hình Middleware ---
+const sessionMiddleware = session({
+    secret: 'hanh-tinh-mo-uoc-bi-mat-sieu-cap',
+    resave: false,
+    saveUninitialized: true,
+    cookie: { secure: false } // Đặt là true nếu dùng HTTPS
+});
+app.use(sessionMiddleware);
+io.engine.use(sessionMiddleware);
+
+app.use(express.json());
+app.use(express.static(__dirname));
+
+// --- LƯU TRỮ DỮ LIỆU (IN-MEMORY) ---
+const users = {};
+const saltRounds = 10;
+const waitingPlayers = { chess: null, caro: null };
+const mathWaitingPlayers = {};
+const monopolyLobbies = {};
+const gameRooms = {};
+
+// =================================================================
+// --- API ROUTES (XÁC THỰC & BÀI KIỂM TRA) ---
+// =================================================================
+
+app.post('/api/register/parent', async (req, res) => {
+    const { username, password } = req.body;
+    if (!username || !password) {
+        return res.status(400).json({ message: 'Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu.' });
+    }
+    if (users[username]) {
+        return res.status(400).json({ message: 'Tên đăng nhập đã tồn tại.' });
+    }
+    const hashedPassword = await bcrypt.hash(password, saltRounds);
+    const parentCode = `PH${Date.now()}`;
+    users[username] = { username, password: hashedPassword, role: 'parent', parentCode, children: [] };
+    console.log('[Auth] Phụ huynh mới:', username);
+    res.json({ message: `Đăng ký thành công! Mã kết nối của bạn là: <strong>${parentCode}</strong>.` });
+});
+
+app.post('/api/register/child', async (req, res) => {
+    const { username, password, parentCode } = req.body;
+     if (!username || !password || !parentCode) {
+        return res.status(400).json({ message: 'Vui lòng nhập đầy đủ thông tin.' });
+    }
+    const parent = Object.values(users).find(u => u.role === 'parent' && u.parentCode === parentCode);
+    if (!parent) {
+        return res.status(400).json({ message: 'Mã kết nối của phụ huynh không hợp lệ.' });
+    }
+    if (users[username]) {
+        return res.status(400).json({ message: 'Tên đăng nhập đã tồn tại.' });
+    }
+    const hashedPassword = await bcrypt.hash(password, saltRounds);
+    users[username] = { username, password: hashedPassword, role: 'child', parent: parent.username, history: [] };
+    parent.children.push(username);
+    console.log(`[Auth] Bé mới: ${username} -> ${parent.username}`);
+    res.json({ message: 'Tài khoản của bé đã được tạo thành công!' });
+});
+
+app.post('/api/login', async (req, res) => {
+    const { username, password } = req.body;
+    const user = users[username];
+    
+    if (!user || !await bcrypt.compare(password, user.password)) {
+        return res.status(401).json({ message: 'Tên đăng nhập hoặc mật khẩu không đúng.' });
+    }
+    
+    req.session.user = { username: user.username, role: user.role };
+    console.log('[Auth] Đăng nhập:', username);
+    res.json({ message: 'Đăng nhập thành công!', user: { username: user.username } });
+});
+
+app.get('/api/me', (req, res) => {
+    if (req.session.user) {
+        res.json(req.session.user);
+    } else {
+        res.status(401).json({ message: 'Chưa đăng nhập.' });
+    }
+});
+
+app.get('/api/logout', (req, res) => {
+    const username = req.session.user?.username;
+    if (username) {
+        req.session.destroy();
+        console.log('[Auth] Đăng xuất:', username);
+    }
+    res.json({ message: "Đăng xuất thành công" });
+});
+
+app.get('/api/parent/dashboard', (req, res) => {
+    if (!req.session.user || req.session.user.role !== 'parent') {
+        return res.status(401).json({ message: 'Unauthorized' });
+    }
+    const parent = users[req.session.user.username];
+    if (!parent) return res.status(404).json({ message: 'Không tìm thấy tài khoản.' });
+
+    const childrenData = parent.children.map(childUsername => {
+        const child = users[childUsername];
+        return {
+            username: child.username,
+            history: child.history || []
+        };
+    });
+    res.json({ parentCode: parent.parentCode, children: childrenData });
+});
+
+app.get('/api/test', (req, res) => {
+    const { subject, grade } = req.query;
+    const allQuestions = tests[subject]?.[`grade${grade}`];
+
+    if (!allQuestions || allQuestions.length === 0) {
+        return res.status(404).json({ message: 'Không tìm thấy bộ đề cho lựa chọn này.' });
+    }
+    
+    const shuffled = [...allQuestions].sort(() => 0.5 - Math.random());
+    const selectedQuestions = shuffled.slice(0, 10);
+    
+    req.session.currentTestAnswers = {};
+    selectedQuestions.forEach(q => {
+        req.session.currentTestAnswers[q.id] = q.correct;
+    });
+
+    res.json(selectedQuestions.map(({ correct, ...rest }) => rest));
+});
+
+app.post('/api/submit-test', (req, res) => {
+    const userAnswers = req.body.answers;
+    const correctAnswers = req.session.currentTestAnswers;
+
+    if (!correctAnswers) {
+        return res.status(400).json({ message: 'Không có bài kiểm tra nào đang diễn ra.' });
+    }
+
+    let score = 0;
+    Object.keys(userAnswers).forEach(questionId => {
+        if (userAnswers[questionId] === correctAnswers[questionId]) {
+            score += 1;
+        }
+    });
+
+    // Lưu lại lịch sử hoạt động
+    const user = users[req.session.user.username];
+    if (user) {
+        user.history.unshift({ activity: `Làm bài test đạt ${score}/10 điểm`, timestamp: Date.now() });
+        if (user.history.length > 5) user.history.pop(); // Giới hạn 5 hoạt động gần nhất
+    }
+
+    delete req.session.currentTestAnswers;
+    
+    res.json({
+        score: score,
+        message: `Bạn đã trả lời đúng ${score}/10 câu!`
+    });
+});
+
+// =================================================================
+// --- LOGIC GAME REAL-TIME (SOCKET.IO) ---
+// =================================================================
+io.on('connection', (socket) => {
+    console.log(`[+] Người chơi kết nối: ${socket.id}`);
+    const username = socket.request.session.user?.username || `Khách#${socket.id.slice(0,4)}`;
+
+    // --- LOGIC TÌM TRẬN CHUNG (Cờ Vua, Cờ Caro) ---
+    socket.on('findMatch', (gameType) => {
+        if (!['chess', 'caro'].includes(gameType)) return;
+        console.log(`[*] ${username} đang tìm trận ${gameType}`);
+        socket.data.gameType = gameType;
+
+        if (waitingPlayers[gameType]) {
+            const opponentSocket = waitingPlayers[gameType];
+            waitingPlayers[gameType] = null;
+
+            const roomName = `${gameType}_${socket.id.slice(0, 4)}_${opponentSocket.id.slice(0, 4)}`;
+            socket.join(roomName);
+            opponentSocket.join(roomName);
+            
+            gameRooms[roomName] = { type: gameType, players: [socket.id, opponentSocket.id] };
+
+            io.to(socket.id).emit('matchFound', { room: roomName, role: 'w' });
+            io.to(opponentSocket.id).emit('matchFound', { room: roomName, role: 'b' });
+            console.log(`[!] Ghép cặp ${gameType}: ${socket.id} vs ${opponentSocket.id}`);
+        } else {
+            waitingPlayers[gameType] = socket;
+            socket.emit('waitingForOpponent');
+        }
+    });
+
+    socket.on('move', (data) => {
+        socket.to(data.room).emit('opponentMove', data.move);
+    });
+
+    // --- LOGIC GAME TOÁN HỌC SIÊU TỐC ---
+    socket.on('findMathMatch', ({ grade }) => {
+        console.log(`[*] ${username} đang tìm trận Toán lớp ${grade}`);
+        socket.data.grade = grade;
+
+        if (mathWaitingPlayers[grade]) {
+            const opponentSocket = mathWaitingPlayers[grade];
+            delete mathWaitingPlayers[grade];
+
+            const roomName = `math_${grade}_${socket.id.slice(0, 4)}`;
+            socket.join(roomName);
+            opponentSocket.join(roomName);
+
+            const playersState = {
+                [socket.id]: { score: 0, name: username },
+                [opponentSocket.id]: { score: 0, name: opponentSocket.request.session.user?.username || `Khách#${opponentSocket.id.slice(0,4)}` }
+            };
+            gameRooms[roomName] = { type: 'math', grade, players: playersState, round: 0 };
+
+            io.to(roomName).emit('matchFound', { room: roomName, players: playersState });
+            console.log(`[!] Ghép cặp Toán lớp ${grade}: ${socket.id} vs ${opponentSocket.id}`);
+            startMathRound(roomName);
+        } else {
+            mathWaitingPlayers[grade] = socket;
+            socket.emit('statusUpdate', { message: `Đang chờ đối thủ lớp ${grade}...` });
+        }
+    });
+    
+    socket.on('submitAnswer', ({ room, answer }) => {
+        const roomState = gameRooms[room];
+        if (!roomState || roomState.players[socket.id].answered) return;
+
+        roomState.players[socket.id].answered = true;
+        if (answer == roomState.correctAnswer) {
+            roomState.players[socket.id].score += 10;
+        }
+        
+        const allAnswered = Object.values(roomState.players).every(p => p.answered);
+        if (allAnswered) {
+            io.to(room).emit('questionResult', { correctAnswer: roomState.correctAnswer });
+            setTimeout(() => {
+                io.to(room).emit('updateScore', roomState.players);
+                startMathRound(room);
+            }, 2000);
+        } else {
+            io.to(room).emit('updateScore', roomState.players);
+        }
+    });
+
+    // --- DISCONNECT ---
+    socket.on('disconnecting', () => {
+        console.log(`[x] Người chơi ${username} sắp ngắt kết nối...`);
+        // Xóa khỏi hàng chờ
+        if (socket.data.gameType && waitingPlayers[socket.data.gameType]?.id === socket.id) {
+            waitingPlayers[socket.data.gameType] = null;
+        }
+        if (socket.data.grade && mathWaitingPlayers[socket.data.grade]?.id === socket.id) {
+            delete mathWaitingPlayers[socket.data.grade];
+        }
+
+        // Thông báo cho đối thủ trong các phòng đang chơi
+        for (const room of socket.rooms) {
+            if (room !== socket.id && gameRooms[room]) {
+                socket.to(room).emit('opponentLeft');
+                delete gameRooms[room]; // Xóa phòng khi có người thoát
+            }
+        }
+    });
+});
+
+// --- HELPER FUNCTIONS ---
+function startMathRound(roomName) {
+    const roomState = gameRooms[roomName];
+    if (!roomState || roomState.round >= 10) { // 10 vòng/game
+        if (roomState) {
+            io.to(roomName).emit('gameOver');
+            delete gameRooms[roomName];
+        }
+        return;
+    }
+
+    roomState.round++;
+    Object.values(roomState.players).forEach(p => p.answered = false);
+    
+    const question = maths[`grade${roomState.grade}`]();
+    roomState.correctAnswer = question.answer;
+
+    io.to(roomName).emit('newQuestion', {
+        question: question.question,
+        options: question.options,
+        round: roomState.round
+    });
+}
+
+// Fallback route để phục vụ trang chủ
+app.get('*', (req, res) => {
+    res.sendFile(path.join(__dirname, 'index.html'));
+});
+
+server.listen(PORT, () => {
+    console.log(`🚀 Động cơ "Hành Tinh Mơ Ước" đã khởi động tại http://localhost:${PORT}`);
+});

@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ngôi Nhà Của Bé</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="stylesheet" href="style.css">
+    <style>
+        .home-container {
+            display: grid;
+            grid-template-columns: 2fr 1fr;
+            gap: 30px;
+            max-width: 1200px;
+            margin: 20px auto;
+        }
+        .main-content { background: rgba(255, 255, 255, 0.9); padding: 30px; border-radius: 20px; box-shadow: 0 5px 15px rgba(0,0,0,0.05); }
+        .user-stats { background: #f9f9f9; padding: 20px; border-radius: 10px; margin-bottom: 20px; text-align: center; }
+        .score-display { font-size: 3rem; font-weight: bold; color: #e67e22; }
+        .history-log { max-height: 300px; overflow-y: auto; border: 1px solid #eee; padding: 15px; border-radius: 5px; margin-top: 40px; }
+        .history-item { padding: 10px; border-bottom: 1px solid #f0f0f0; }
+        .trophy-cabinet {
+            margin-top: 40px; padding: 15px; background: #fffbe6;
+            border: 2px solid #ffeaa7; border-radius: 10px;
+        }
+        .trophy-cabinet h3 { margin-top: 0; }
+        
+        /* THAY ĐỔI: Style cho danh hiệu */
+        .trophy {
+            display: inline-flex; align-items: center; gap: 10px; font-size: 1.1rem; /* Giảm font */
+            font-weight: bold; color: #a0522d; /* Màu đồng */
+            background: #fff8e1; /* Màu nền nhạt */
+            padding: 8px 12px; border-radius: 8px; margin: 5px;
+            border: 1px solid #ffe082;
+        }
+        .trophy .icon { font-size: 1.3rem; }
+        
+        /* Các cấp bậc danh hiệu */
+        .trophy.rank-1 { color: #a0522d; } /* Đồng */
+        .trophy.rank-2 { color: #4e5052; background: #e0e0e0; border-color: #bababa;} /* Bạc */
+        .trophy.rank-3 { color: #b78900; background: #fffde7; border-color: #FFD700;} /* Vàng */
+        .trophy.rank-king { color: #d35400; background: #fff0c7; border-color: #f39c12;} /* Vua */
+
+
+        .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; }
+        .artwork { border: 5px solid #fff; border-radius: 10px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); overflow: hidden; }
+        .artwork img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .badge-collection { display: flex; justify-content: center; flex-wrap: wrap; gap: 25px; background: #f1f2f6; padding: 20px; border-radius: 15px; }
+        .badge-collection span { font-size: 4rem; cursor: pointer; transition: transform 0.2s; }
+        .badge-collection span:hover { transform: scale(1.2); }
+        .leaderboard-container { background: white; padding: 20px; border-radius: 20px; box-shadow: 0 5px 15px rgba(0,0,0,0.1); }
+        .leaderboard-container h2 .icon { font-size: 0.8em; }
+        #leaderboard-table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+        #leaderboard-table th, #leaderboard-table td { padding: 12px; text-align: left; border-bottom: 1px solid #eee; }
+        #leaderboard-table th { background-color: #f8f9fa; }
+        #leaderboard-table tr.current-user { background-color: #fffde7; font-weight: bold; }
+        .rank { font-size: 1.2em; font-weight: bold; width: 40px; text-align: center; }
+        .rank-1 { color: #FFD700; }
+        .rank-2 { color: #C0C0C0; }
+        .rank-3 { color: #CD7F32; }
+        .navigation-buttons {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 0 30px;
+            box-sizing: border-box;
+        }
+
+        @media (max-width: 900px) {
+            .home-container { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body class="my-home-bg"> 
+    <h1 class="page-header header-home">🏡 Ngôi Nhà Của Bé 🏡</h1>
+
+    <div class="home-container">
+        <div class="main-content">
+            
+            <div class="user-stats">
+                <h2>Chào mừng về nhà, <span id="username-display">Bé</span>!</h2>
+                <p>Tổng điểm của bạn:</p>
+                <div class="score-display" id="score-display">0</div>
+            </div>
+
+            <h2>✨ Phòng Trưng Bày Tác Phẩm ✨</h2>
+            <div class="gallery" id="gallery-container"></div>
+            
+            <h2 style="margin-top: 40px;">🏅 Bộ Sưu Tập Huy Hiệu 🏅</h2>
+            <div class="badge-collection" id="badge-container"></div>
+
+            <div class="trophy-cabinet" id="trophy-cabinet" style="display: none;">
+                <h3>🏆 Tủ Danh Hiệu 🏆</h3>
+                <div id="trophies"></div>
+            </div>
+
+            <div class="history-log">
+                <h3>Lịch sử hoạt động</h3>
+                <div id="history-list">
+                    <p>Đang tải lịch sử...</p>
+                </div>
+            </div>
+
+        </div>
+
+        <div class="leaderboard-container">
+            <h2><span class="icon">🏆</span> Bảng Vàng Vinh Danh <span class="icon">🏆</span></h2>
+            <table id="leaderboard-table">
+                <thead>
+                    <tr>
+                        <th>Hạng</th>
+                        <th>Nhà Vô Địch</th>
+                        <th>Điểm</th>
+                    </tr>
+                </thead>
+                <tbody id="leaderboard-body">
+                    </tbody>
+            </table>
+        </div>
+    </div>
+    
+    <div class="navigation-buttons">
+        <a href="index.html" class="back-button">Về Hành Tinh</a>
+        <a href="leaderboard.html" class="back-button" style="background-color: #2980b9; display: none;">Bảng Xếp Hạng (Cũ)</a>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const galleryContainer = document.getElementById('gallery-container');
+            const badgeContainer = document.getElementById('badge-container');
+            const leaderboardBody = document.getElementById('leaderboard-body');
+            
+            const usernameDisplay = document.getElementById('username-display');
+            const scoreDisplay = document.getElementById('score-display');
+            const historyList = document.getElementById('history-list');
+            const trophyCabinet = document.getElementById('trophy-cabinet');
+            const trophiesContainer = document.getElementById('trophies');
+
+            const currentUserName = localStorage.getItem('currentUser');
+            if(currentUserName) {
+                usernameDisplay.textContent = currentUserName;
+            }
+
+            // --- 1. Tải Gallery và Badges ---
+            function loadLocalStorageItems() {
+                const savedBadges = JSON.parse(localStorage.getItem('badges')) || [];
+                const savedArtworks = JSON.parse(localStorage.getItem('artworks')) || [];
+
+                if (savedArtworks.length > 0) {
+                    savedArtworks.forEach(art => {
+                        const artworkDiv = document.createElement('div');
+                        artworkDiv.className = 'artwork';
+                        artworkDiv.innerHTML = `<img src="${art.src}" alt="${art.alt}">`;
+                        galleryContainer.appendChild(artworkDiv);
+                    });
+                } else {
+                    galleryContainer.innerHTML = '<p>Bé chưa có tác phẩm nào. Hãy vào Thành Phố Sáng Tạo để vẽ tranh nhé!</p>';
+                }
+
+                if (savedBadges.length > 0) {
+                    savedBadges.forEach(badge => {
+                        const badgeSpan = document.createElement('span');
+                        badgeSpan.textContent = badge;
+                        badgeContainer.appendChild(badgeSpan);
+                    });
+                } else {
+                    badgeContainer.innerHTML = '<p>Bé chưa có huy hiệu nào. Hãy chinh phục các thử thách để sưu tập nhé!</p>';
+                }
+            }
+            
+            // --- 2. Tải Bảng Xếp Hạng ---
+            async function loadLeaderboard() {
+                leaderboardBody.innerHTML = '<tr><td colspan="3">Đang tải...</td></tr>';
+                try {
+                    const response = await fetch('/api/leaderboard');
+                    if (!response.ok) throw new Error('Không thể tải dữ liệu.');
+                    
+                    const leaderboardData = await response.json();
+                    leaderboardBody.innerHTML = ''; 
+
+                    if (leaderboardData.length === 0) {
+                        leaderboardBody.innerHTML = '<tr><td colspan="3">Chưa có ai...</td></tr>';
+                        return;
+                    }
+
+                    leaderboardData.forEach((player, index) => {
+                        const rank = index + 1;
+                        const row = document.createElement('tr');
+                        if (player.username === currentUserName) {
+                            row.classList.add('current-user');
+                        }
+                        let rankClass = `rank-${rank}`;
+                        if (rank > 3) rankClass = '';
+
+                        row.innerHTML = `
+                            <td><span class="rank ${rankClass}">${rank}</span></td>
+                            <td>${player.username}</td>
+                            <td>${player.score}</td>
+                        `;
+                        leaderboardBody.appendChild(row);
+                    });
+
+                } catch (error) {
+                    leaderboardBody.innerHTML = `<tr><td colspan="3" style="color: red;">Lỗi: ${error.message}</td></tr>`;
+                }
+            }
+
+            // --- 3. Tải Điểm, Lịch sử, Danh hiệu ---
+            async function loadServerData() {
+                try {
+                    const progressResponse = await fetch('/api/user/progress');
+                    if (!progressResponse.ok) {
+                         if (progressResponse.status === 401) window.location.href = '/login.html';
+                         return;
+                    }
+                    const progressData = await progressResponse.json();
+                    
+                    scoreDisplay.textContent = progressData.score || 0;
+                    checkTrophies(progressData);
+
+                    const dashboardResponse = await fetch('/api/parent/dashboard');
+                    if (!dashboardResponse.ok) return;
+                    
+                    const dashboardData = await dashboardResponse.json();
+                    const childData = dashboardData.children.find(child => child.username === currentUserName);
+                    
+                    if (childData && childData.history) {
+                        historyList.innerHTML = '';
+                        if (childData.history.length === 0) {
+                            historyList.innerHTML = '<p>Bé chưa có hoạt động nào.</p>';
+                        } else {
+                            childData.history.forEach(item => {
+                                const div = document.createElement('div');
+                                div.className = 'history-item';
+                                div.innerHTML = `
+                                    <p>${item.activity}</p>
+                                    <small>${new Date(item.timestamp).toLocaleString('vi-VN')}</small>
+                                `;
+                                historyList.appendChild(div);
+                            });
+                        }
+                    }
+                } catch (error) {
+                    console.error('Lỗi khi tải dữ liệu server:', error);
+                    historyList.innerHTML = '<p>Lỗi khi tải lịch sử.</p>';
+                    scoreDisplay.textContent = 'Lỗi';
+                }
+            }
+
+            // --- THAY ĐỔI: Hàm checkTrophies được viết lại hoàn toàn ---
+            function checkTrophies(progressData) {
+                trophiesContainer.innerHTML = '';
+                let hasTrophy = false;
+
+                const addTrophy = (icon, text, rank) => {
+                    hasTrophy = true;
+                    trophiesContainer.innerHTML += `<div class="trophy rank-${rank}"><span class="icon">${icon}</span> ${text}</div>`;
+                };
+
+                // Cờ Vua (60 Cấp)
+                if (progressData.chessLevel > 10) addTrophy('♟️', 'Tân Binh Cờ Vua (10)', '1');
+                if (progressData.chessLevel > 20) addTrophy('♟️', 'Chiến Binh Cờ Vua (20)', '1');
+                if (progressData.chessLevel > 30) addTrophy('♟️', 'Cao Thủ Cờ Vua (30)', '2');
+                if (progressData.chessLevel > 40) addTrophy('♟️', 'Kiện Tướng Cờ Vua (40)', '2');
+                if (progressData.chessLevel > 50) addTrophy('♟️', 'Huyền Thoại Cờ Vua (50)', '3');
+                if (progressData.chessLevel > 60) addTrophy('👑', 'Vua Cờ (60)', 'king');
+
+                // Cờ Caro (60 Cấp)
+                if (progressData.caroLevel > 10) addTrophy('❌', 'Tân Binh Caro (10)', '1');
+                if (progressData.caroLevel > 20) addTrophy('❌', 'Chiến Binh Caro (20)', '1');
+                if (progressData.caroLevel > 30) addTrophy('❌', 'Cao Thủ Caro (30)', '2');
+                if (progressData.caroLevel > 40) addTrophy('❌', 'Kiện Tướng Caro (40)', '2');
+                if (progressData.caroLevel > 50) addTrophy('❌', 'Huyền Thoại Caro (50)', '3');
+                if (progressData.caroLevel > 60) addTrophy('👑', 'Vua Caro (60)', 'king');
+
+                // Ghép Hình (60 Cấp)
+                if (progressData.memoryLevel > 10) addTrophy('🧠', 'Trí Nhớ Tốt (10)', '1');
+                if (progressData.memoryLevel > 20) addTrophy('🧠', 'Trí Nhớ Siêu (20)', '1');
+                if (progressData.memoryLevel > 30) addTrophy('🧠', 'Trí Tuệ (30)', '2');
+                if (progressData.memoryLevel > 40) addTrophy('🧠', 'Bậc Thầy Ghi Nhớ (40)', '2');
+                if (progressData.memoryLevel > 50) addTrophy('🧠', 'Siêu Phàm (50)', '3');
+                if (progressData.memoryLevel > 60) addTrophy('👑', 'Vua Ghi Nhớ (60)', 'king');
+
+                // Luyện Nói (30 Cấp)
+                if (progressData.speechLevel > 10) addTrophy('🎤', 'Giọng Nói Vàng (10)', '1');
+                if (progressData.speechLevel > 20) addTrophy('🎤', 'Diễn Giả (20)', '2');
+                if (progressData.speechLevel > 30) addTrophy('👑', 'Vua Nói (30)', 'king');
+
+                // Ô Chữ (20 Cấp)
+                if (progressData.crosswordLevel > 10) addTrophy('🧩', 'Nhà Thông Thái (10)', '1');
+                if (progressData.crosswordLevel > 20) addTrophy('👑', 'Vua Ô Chữ (20)', 'king');
+
+                
+                if (hasTrophy) {
+                    trophyCabinet.style.display = 'block';
+                }
+            }
+
+            // --- CHẠY TẤT CẢ ---
+            loadLocalStorageItems(); 
+            loadLeaderboard();
+            loadServerData();
+        });
+    </script>
+<script src="/socket.io/socket.io.js"></script>
+    <script src="global-client.js"></script>
+
+</body>
+</html>

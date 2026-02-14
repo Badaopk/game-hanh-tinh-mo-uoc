@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>Cờ Vua Online - 60 Cấp Độ</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.css">
+    <style>
+        .game-wrapper { max-width: 500px; margin: 20px auto; background: white; padding: 20px; border-radius: 15px; box-shadow: 0 5px 15px rgba(0,0,0,0.1); }
+        #myBoard { width: 100%; }
+        .game-status { font-size: 1.2rem; font-weight: bold; margin-top: 10px; }
+        .game-status p { margin: 5px 0; }
+        #player-info { color: #8e44ad; }
+        .highlight-move .square-55d63 { box-shadow: inset 0 0 10px 2px rgba(46, 204, 113, 0.7); }
+        .highlight-check .square-55d63 { background-color: #ff6b6b !important; }
+        .board-disabled { pointer-events: none; opacity: 0.8; }
+        .level-btn { padding: 10px 15px; font-size: 1rem; margin: 5px; cursor: pointer; border: 2px solid #ccc; background-color: #f1f1f1; border-radius: 8px; font-family: 'Baloo 2', cursive; }
+        .level-btn:disabled { color: #aaa; background-color: #e9e9e9; cursor: not-allowed; }
+        .level-btn:not(:disabled) { border-color: #2ecc71; }
+        #level-selection { display: flex; flex-wrap: wrap; justify-content: center; }
+        
+        /* Style cho ô được chọn (Tap-to-move) */
+        .highlight-selected .square-55d63 {
+            background-color: #fbe3b9 !important;
+        }
+    </style>
+</head>
+<body class="challenge-arena-bg">
+    <h1 class="page-header header-challenge"♟️ Cờ Vua ♟️</h1>
+
+    <div class="game-wrapper" id="mode-selection">
+        <h2>Chọn Chế Độ Chơi</h2>
+        <div id="ai-mode">
+            <h3>Đấu với Máy (Stockfish AI)</h3>
+            <div id="level-selection">
+                <p>Đang tải cấp độ...</p>
+            </div>
+        </div>
+        <hr style="margin: 30px 0;">
+        <div id="online-mode">
+            <h3>Đấu Online</h3>
+            <button id="play-online-btn" class="back-button" style="margin-top:0;">Tìm Trận</button>
+        </div>
+    </div>
+
+    <div class="game-wrapper" id="game-board" style="display: none;">
+        <div id="myBoard"></div>
+        <div class="game-status">
+            <p id="player-info"></p>
+            <p>Trạng thái: <span id="status"></span></p>
+        </div>
+        <button id="back-to-menu-btn" class="back-button" style="margin: 20px auto 0 auto;">Về Menu</button>
+    </div>
+    <a href="choi-co.html" class="back-button" id="back-to-lobby">Về Sảnh Chờ</a>
+
+    <script src="https://code.jquery.com/jquery-3.5.1.min.js"></script>
+    <script src="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.2/chess.js"></script>
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        // --- HỆ THỐNG ĐIỂM VÀ CẤP ĐỘ ---
+        let unlockedLevel = 1;
+
+        async function reportGameWin(type, level = 0) {
+            try {
+                const response = await fetch('/api/game/chess-win', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ type, level })
+                });
+                if (!response.ok) {
+                    const errorData = await response.json();
+                    console.error('Lỗi báo cáo chiến thắng:', errorData.message);
+                    if (response.status === 401) {
+                         alert('Bạn cần đăng nhập để được ghi nhận điểm thưởng!');
+                    }
+                }
+            } catch (error) {
+                console.error('Lỗi khi gửi báo cáo chiến thắng:', error);
+            }
+        }
+        
+        async function fetchProgress() {
+            try {
+                const response = await fetch('/api/user/progress');
+                if (!response.ok) {
+                    if(response.status === 401) console.log('Chưa đăng nhập, dùng cấp độ mặc định.');
+                    return;
+                }
+                const progress = await response.json();
+                unlockedLevel = progress.chessLevel;
+            } catch (error) {
+                console.error('Lỗi khi tải tiến độ:', error);
+            } finally {
+                updateLevelButtons();
+            }
+        }
+
+        function updateLevelButtons() {
+            const levelContainer = $('#level-selection');
+            levelContainer.html('');
+            for (let i = 1; i <= 60; i++) {
+                const isUnlocked = i <= unlockedLevel;
+                const levelBtn = $('<button></button>')
+                    .addClass('level-btn')
+                    .text(`Cấp ${i}${isUnlocked ? '' : ' (Khóa)'}`)
+                    .prop('disabled', !isUnlocked)
+                    .on('click', () => {
+                        aiLevel = i;
+                        isOnlineMode = false;
+                        modeSelectionEl.hide();
+                        gameBoardEl.show();
+                        backToLobby.hide();
+                        playerInfoEl.text(`Đấu với Máy (Cấp ${aiLevel}) - Bạn là quân Trắng.`);
+                        initGame();
+                        initStockfish();
+                    });
+                levelContainer.append(levelBtn);
+            }
+        }
+        
+        // --- LOGIC GAME CỜ VUA ---
+        const pieceImages = {
+            wP: 'images/wP.svg', wR: 'images/wR.svg', wN: 'images/wN.svg', wB: 'images/wB.svg', wQ: 'images/wQ.svg', wK: 'images/wK.svg',
+            bP: 'images/bP.svg', bR: 'images/bR.svg', bN: 'images/bN.svg', bB: 'images/bB.svg', bQ: 'images/bQ.svg', bK: 'images/bK.svg'
+        };
+        let board = null, game = new Chess(), playerColor = 'w', roomName = '', isOnlineMode = false, socket = null, aiLevel = 1;
+        const statusEl = $('#status'), playerInfoEl = $('#player-info'), modeSelectionEl = $('#mode-selection'), gameBoardEl = $('#game-board'), backToLobby = $('#back-to-lobby');
+        let stockfish = null;
+
+        // Biến mới cho Tap-to-move
+        let selectedSquare = null;
+        let isMobile = /Mobi|Android/i.test(navigator.userAgent);
+
+        function initStockfish() {
+            if (stockfish) { stockfish.terminate(); }
+            try {
+                stockfish = new Worker('stockfish.js'); 
+                stockfish.onmessage = (event) => {
+                    const message = event.data;
+                    if (message.startsWith('bestmove')) {
+                        const move = message.substring(9).split(' ')[0];
+                        if (game.move(move, { sloppy: true })) {
+                            board.position(game.fen());
+                            updateStatus();
+                        }
+                    }
+                };
+                stockfish.postMessage('uci');
+                stockfish.postMessage('isready');
+            } catch (error) {
+                console.error("Lỗi khi tải Stockfish.js:", error);
+                statusEl.text("Lỗi AI! Không tìm thấy stockfish.js.");
+            }
+        }
+        
+        function updateStatus() {
+            let status = '';
+            const moveColor = game.turn() === 'w' ? 'Trắng' : 'Đen';
+            $('#myBoard .square-55d63').removeClass('highlight-check');
+            
+            // Xóa highlight ô đã chọn (sau khi đi)
+            if (selectedSquare) {
+                $('#myBoard .square-' + selectedSquare).removeClass('highlight-selected');
+                selectedSquare = null;
+            }
+
+            if (game.game_over()) {
+                $('#myBoard').addClass('board-disabled');
+                if (game.in_checkmate()) {
+                    const winner = game.turn() === 'b' ? 'Trắng' : 'Đen';
+                    status = `CHIẾU BÍ! Quân ${winner} đã thắng.`;
+                    const playerIsWhite = playerColor === 'white' || playerColor === 'w';
+                    if ((playerIsWhite && winner === 'Trắng') || (!playerIsWhite && winner === 'Đen')) {
+                        if(isOnlineMode) {
+                            reportGameWin('online');
+                        } else {
+                            reportGameWin('ai', aiLevel);
+                            if (aiLevel === unlockedLevel && unlockedLevel < 60) {
+                                unlockedLevel++; 
+                                updateLevelButtons(); 
+                                setTimeout(() => alert(`Chúc mừng! Bạn đã mở khóa Cờ Vua Cấp ${unlockedLevel}!`), 500);
+                            }
+                        }
+                    }
+                } else { status = 'Ván cờ hòa!'; }
+            } else {
+                status = `Đến lượt ${moveColor}`;
+                if (game.in_check()) { status += `, bạn đang bị chiếu!`; }
+            }
+            statusEl.text(status);
+        }
+
+        // onDragStart giờ dùng cho Kéo (PC)
+        function onDragStart(source, piece) {
+            // Nếu là di động, không cho kéo
+            if (isMobile) return false;
+            
+            if (game.game_over() || 
+                (game.turn() === 'w' && piece.search(/^b/) !== -1) || 
+                (game.turn() === 'b' && piece.search(/^w/) !== -1) ||
+                (isOnlineMode && game.turn() !== playerColor.charAt(0)) ||
+                (!isOnlineMode && game.turn() !== 'w')
+            ) { return false; }
+        }
+
+        // onDrop giờ dùng cho Kéo (PC)
+        function onDrop(source, target) {
+            const move = game.move({ from: source, to: target, promotion: 'q' });
+            if (move === null) return 'snapback';
+            
+            if (isOnlineMode) { socket.emit('move', { room: roomName, move: move }); }
+            updateStatus();
+            if (!isOnlineMode && !game.game_over()) {
+                statusEl.text('Máy đang suy nghĩ...');
+                window.setTimeout(makeAIMove, 250);
+            }
+        }
+        
+        // Hàm onSquareClick đã sửa lỗi logic (cho Di động)
+        function onSquareClick(square, piece) {
+            // Chỉ chạy logic này nếu là di động
+            if (!isMobile) return;
+
+            // Kiểm tra xem có phải lượt của mình không
+            const myTurn = (game.turn() === playerColor.charAt(0) && isOnlineMode) ||
+                           (game.turn() === 'w' && !isOnlineMode);
+            if (game.game_over() || !myTurn) return;
+
+            // Trường hợp 1: CHƯA CHỌN QUÂN
+            if (!selectedSquare) {
+                // và chạm vào quân của mình
+                if (piece && piece.search(game.turn()) !== -1) {
+                    selectedSquare = square;
+                    $('#myBoard .square-' + square).addClass('highlight-selected');
+                }
+                return; // Dừng lại dù chọn được hay không
+            }
+
+            // Trường hợp 2: ĐÃ CHỌN QUÂN (selectedSquare != null)
+
+            // 2a: Người dùng bấm lại chính ô đã chọn -> Bỏ chọn
+            if (selectedSquare === square) {
+                $('#myBoard .square-' + selectedSquare).removeClass('highlight-selected');
+                selectedSquare = null;
+                return;
+            }
+
+            // 2b: Người dùng bấm vào một quân khác của mình -> Đổi quân
+            if (piece && piece.search(game.turn()) !== -1) {
+                $('#myBoard .square-' + selectedSquare).removeClass('highlight-selected'); // Bỏ highlight ô cũ
+                selectedSquare = square;
+                $('#myBoard .square-' + square).addClass('highlight-selected'); // Highlight ô mới
+                return;
+            }
+
+            // 2c: Người dùng bấm vào ô trống hoặc quân địch -> Thử di chuyển
+            const move = game.move({
+                from: selectedSquare,
+                to: square,
+                promotion: 'q'
+            });
+
+            // Nước đi KHÔNG hợp lệ -> Không làm gì cả, giữ nguyên ô đã chọn
+            if (move === null) {
+                return;
+            }
+
+            // Nước đi HỢP LỆ
+            $('#myBoard .square-' + selectedSquare).removeClass('highlight-selected'); // Xóa highlight
+            selectedSquare = null; // Bỏ chọn sau khi đi thành công
+
+            if (isOnlineMode) { socket.emit('move', { room: roomName, move: move }); }
+            updateStatus(); // updateStatus cũng sẽ tự động xóa highlight nếu còn
+            if (!isOnlineMode && !game.game_over()) {
+                statusEl.text('Máy đang suy nghĩ...');
+                window.setTimeout(makeAIMove, 250);
+            }
+        }
+        
+        function onSnapEnd() { board.position(game.fen()); }
+        
+        // --- HÀM makeAIMove ĐÃ CẬP NHẬT ---
+        // Sử dụng ELO thay vì Skill Level để độ khó mượt mà hơn
+        function makeAIMove() {
+            if (game.game_over() || !stockfish) return;
+
+            // --- LOGIC ĐỘ KHÓ MỚI (DÙNG ELO) ---
+            
+            // 1. Tính toán Elo
+            // Chúng ta sẽ map 60 cấp độ của bạn vào thang Elo từ 600 (rất dễ) đến 2800 (rất khó)
+            const minElo = 600;
+            const maxElo = 2800;
+            const eloRange = maxElo - minElo; // 2200
+            
+            // Tính toán Elo cho cấp độ hiện tại (aiLevel)
+            // (aiLevel - 1) / 59 -> ra một số từ 0 đến 1, đại diện cho tiến trình
+            // Nếu aiLevel = 1, (0/59) * 2200 + 600 = 600 Elo
+            // Nếu aiLevel = 60, (59/59) * 2200 + 600 = 2800 Elo
+            const currentElo = minElo + Math.round(((aiLevel - 1) / 59) * eloRange);
+
+            // 2. Tính toán thời gian suy nghĩ
+            // Map thời gian từ 0.5 giây (dễ) đến 2 giây (khó)
+            const minTime = 500;  // 0.5 giây
+            const maxTime = 2000; // 2 giây
+            const timeRange = maxTime - minTime; // 1500
+            const moveTime = minTime + Math.round(((aiLevel - 1) / 59) * timeRange);
+            
+            // 3. Gửi lệnh tới Stockfish
+            stockfish.postMessage('setoption name UCI_LimitStrength value true'); // Bật giới hạn sức mạnh
+            stockfish.postMessage(`setoption name UCI_Elo value ${currentElo}`);  // Set Elo
+            stockfish.postMessage('position fen ' + game.fen());
+            stockfish.postMessage(`go movetime ${moveTime}`); // Cho máy thời gian suy nghĩ
+        }
+
+        function initGame() {
+            const config = { 
+                // Chỉ cho phép kéo nếu là PC
+                draggable: !isMobile, 
+                position: 'start', 
+                pieceTheme: (piece) => pieceImages[piece],
+                onDragStart: onDragStart,
+                onDrop: onDrop,
+                onSnapEnd: onSnapEnd,
+                // Thêm sự kiện Chạm
+                onSquareClick: onSquareClick 
+            };
+            board = Chessboard('myBoard', config);
+            game.reset();
+            playerColor = 'w';
+            board.orientation('white');
+            $('#myBoard').removeClass('board-disabled');
+            selectedSquare = null; // Reset ô đã chọn
+            updateStatus();
+        }
+        
+        $('#play-online-btn').on('click', () => {
+            isOnlineMode = true;
+            if (stockfish) { stockfish.terminate(); stockfish = null; }
+            socket = io();
+            modeSelectionEl.hide();
+            gameBoardEl.show();
+            backToLobby.hide();
+            playerInfoEl.text('Đang tìm đối thủ...');
+            socket.emit('findMatch', 'chess');
+            
+            socket.on('matchFound', (data) => {
+                roomName = data.room;
+                playerColor = data.role === 'w' ? 'white' : 'black';
+                playerInfoEl.text(`Đã tìm thấy đối thủ! Bạn là quân ${playerColor === 'white' ? 'Trắng' : 'Đen'}.`);
+                initGame();
+                board.orientation(playerColor);
+            });
+            
+            socket.on('opponentMove', (move) => {
+                if (game.move(move)) {
+                    board.position(game.fen());
+                    updateStatus();
+                }
+            });
+
+            socket.on('opponentLeft', () => {
+                if (!game.game_over()) {
+                    statusEl.text('Đối thủ đã thoát. Bạn đã thắng!');
+                    $('#myBoard').addClass('board-disabled');
+                    reportGameWin('opponentLeft');
+                }
+            });
+        });
+        
+        $('#back-to-menu-btn').on('click', function(e) {
+            e.preventDefault();
+            if (isOnlineMode && socket) socket.disconnect();
+            if (stockfish) { stockfish.terminate(); stockfish = null; }
+            gameBoardEl.hide();
+            modeSelectionEl.show();
+            backToLobby.show();
+            fetchProgress();
+        });
+        
+        updateLevelButtons();
+        fetchProgress();
+    </script>
+<script src="/socket.io/socket.io.js"></script>
+    <script src="global-client.js"></script>
+
+</body>
+</html>

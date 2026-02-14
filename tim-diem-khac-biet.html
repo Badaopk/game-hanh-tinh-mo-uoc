@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tìm Điểm Khác Biệt</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body class="challenge-arena-bg">
+    <h1 class="page-header header-challenge">🔍 Tìm Điểm Khác Biệt 🔍</h1>
+
+    <div class="spot-the-diff-container">
+        <div class="score-board">Số điểm khác biệt đã tìm thấy: <span id="score">0</span> / <span id="total-diffs">0</span></div>
+        <div class="image-pair">
+            <div class="image-wrapper" id="image-wrapper-1">
+                <img src="https://i.imgur.com/your-image-1.png" alt="Bức tranh 1">
+            </div>
+            <div class="image-wrapper" id="image-wrapper-2">
+                <img src="https://i.imgur.com/your-image-2.png" alt="Bức tranh 2">
+            </div>
+        </div>
+        <button id="reset-game-btn" class="back-button" style="margin-top:20px; background-color: #3498db;">Chơi lại màn khác</button>
+    </div>
+
+    <a href="dau-truong-thu-thach.html" class="back-button">Về Đấu Trường</a>
+
+    <script>
+        // Dữ liệu các màn chơi
+        const gameLevels = [
+            {
+                image1: 'https://i.imgur.com/a6z4J8g.png', // Original image
+                image2: 'https://i.imgur.com/wKq4V9T.png', // Modified image
+                differences: [
+                    { x: 50.5, y: 55.2 }, // Vị trí mặt trời
+                    { x: 88.1, y: 80.5 }, // Ống khói
+                    { x: 19.5, y: 72.8 }, // Bông hoa
+                    { x: 38.0, y: 88.0 }, // Cửa sổ
+                    { x: 74.5, y: 50.5 }  // Đám mây
+                ]
+            },
+            {
+                image1: 'https://i.imgur.com/O6F5h4B.png',
+                image2: 'https://i.imgur.com/9C3E1s1.png',
+                differences: [
+                    { x: 8.5, y: 35 },     // Tai gấu
+                    { x: 49.5, y: 15.5 },  // Nơ
+                    { x: 26.5, y: 83.5 },  // Chân
+                    { x: 81, y: 71 },      // Đuôi
+                    { x: 91, y: 20 }       // Sao
+                ]
+            }
+        ];
+
+        let currentLevel;
+        let foundCount = 0;
+
+        const scoreEl = document.getElementById('score');
+        const totalDiffsEl = document.getElementById('total-diffs');
+        const imageWrapper1 = document.getElementById('image-wrapper-1');
+        const imageWrapper2 = document.getElementById('image-wrapper-2');
+        const resetBtn = document.getElementById('reset-game-btn');
+
+        function setupLevel(levelData) {
+            currentLevel = levelData;
+            foundCount = 0;
+
+            // Xóa các điểm khác biệt cũ
+            document.querySelectorAll('.difference-spot').forEach(spot => spot.remove());
+            
+            // Cập nhật hình ảnh
+            imageWrapper1.querySelector('img').src = currentLevel.image1;
+            imageWrapper2.querySelector('img').src = currentLevel.image2;
+
+            totalDiffsEl.textContent = currentLevel.differences.length;
+            updateScore();
+
+            // Tạo các điểm khác biệt ẩn
+            currentLevel.differences.forEach((diff, index) => {
+                const spot1 = createSpot(diff, index);
+                const spot2 = createSpot(diff, index);
+                imageWrapper1.appendChild(spot1);
+                imageWrapper2.appendChild(spot2);
+            });
+        }
+
+        function createSpot(diff, index) {
+            const spot = document.createElement('div');
+            spot.className = 'difference-spot';
+            spot.style.left = `${diff.x}%`;
+            spot.style.top = `${diff.y}%`;
+            spot.dataset.id = index;
+            spot.addEventListener('click', handleSpotClick);
+            return spot;
+        }
+
+        function handleSpotClick(event) {
+            const spot = event.target;
+            if (spot.classList.contains('found')) return; // Bỏ qua nếu đã tìm thấy
+
+            const diffId = spot.dataset.id;
+            
+            // Tìm tất cả các điểm có cùng id và đánh dấu là đã tìm thấy
+            document.querySelectorAll(`.difference-spot[data-id="${diffId}"]`).forEach(s => {
+                s.classList.add('found');
+            });
+
+            foundCount++;
+            updateScore();
+
+            if (foundCount === currentLevel.differences.length) {
+                setTimeout(() => {
+                    alert('🎉 Xuất sắc! Bạn đã tìm thấy tất cả các điểm khác biệt!');
+                }, 300);
+            }
+        }
+
+        function updateScore() {
+            scoreEl.textContent = foundCount;
+        }
+
+        resetBtn.addEventListener('click', () => {
+             const randomIndex = Math.floor(Math.random() * gameLevels.length);
+             setupLevel(gameLevels[randomIndex]);
+        });
+
+        // Bắt đầu game với màn ngẫu nhiên
+        resetBtn.click();
+
+    </script>
+</body>
+</html>

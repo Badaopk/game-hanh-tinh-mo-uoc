@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nhà Quy Hoạch Tài Ba</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="stylesheet" href="style.css">
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.2/dist/confetti.browser.min.js"></script>
+    <style>
+        .mode-selection { text-align: center; max-width: 600px; margin: 40px auto; background: white; padding: 30px; border-radius: 20px; }
+        .game-container { display: none; justify-content: center; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+        .build-grid { display: grid; border: 5px solid #a0522d; background-color: #90ee90; transition: background-color 0.5s; }
+        .build-grid.night-mode { background-color: #2c3e50; }
+        .grid-cell { width: 35px; height: 35px; border: 1px solid #b3ffb3; cursor: pointer; user-select: none; }
+        .build-grid.night-mode .grid-cell { border-color: #34495e; }
+        .grid-cell img { width: 100%; height: 100%; pointer-events: none; }
+        .build-toolbar { width: 180px; background: white; padding: 15px; border-radius: 15px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); }
+        .tool-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .tool-item { cursor: pointer; padding: 10px; border-radius: 10px; text-align: center; border: 2px solid transparent; }
+        .tool-item:hover, .tool-item.selected { background-color: #fffbe6; border-color: #ffd700; }
+        .tool-item img { width: 40px; height: 40px; }
+        .tool-item.locked img { filter: grayscale(100%) opacity(0.5); cursor: not-allowed; }
+        .info-panels { display: flex; flex-direction: column; gap: 20px; width: 250px; }
+        .mission-panel, .preview-panel { background: #fff8e1; padding: 20px; border-radius: 15px; border: 3px solid #ffc107; text-align: left; }
+        #happiness-score { font-size: 1.5rem; font-weight: bold; color: #1e88e5; text-align: center; margin-bottom: 10px; }
+        #reset-progress-btn, #toggle-day-night-btn { width: 100%; margin-top: 10px; }
+        .completed-task { text-decoration: line-through; color: #2e7d32; }
+        #preview-image-container { text-align: center; }
+        #preview-image { max-width: 100%; border: 3px solid #a9856a; border-radius: 8px; background-color: #cde6d0; }
+    </style>
+</head>
+<body class="creative-city-bg">
+    <h1 class="page-header header-creative">🌆 Nhà Quy Hoạch Tài Ba 🌆</h1>
+
+    <div id="mode-selection" class="mode-selection">
+        <h2>Chọn Chế Độ Chơi</h2>
+        <button id="challenge-mode-btn" class="back-button" style="background-color: #e67e22;">Thử Thách Quy Hoạch 🗺️</button>
+        <button id="creative-mode-btn" class="back-button">Sáng Tạo Tự Do ✨</button>
+    </div>
+
+    <div id="game-container" class="game-container">
+        <div class="info-panels">
+            <div class="mission-panel" id="mission-panel">
+                <h3 id="mission-title"></h3>
+                <p id="mission-description"></p>
+                <div id="happiness-score"></div>
+                <hr>
+                <div id="mission-requirements"></div>
+                <button id="reset-progress-btn" class="back-button" style="display: none; background-color: #e74c3c;">Chơi Lại Từ Đầu</button>
+            </div>
+            <div class="preview-panel" id="preview-panel" style="display: none;">
+                <h3>Bản Thiết Kế</h3>
+                <p>Hãy xây dựng theo mẫu sau:</p>
+                <div id="preview-image-container">
+                    <img id="preview-image" src="" alt="Bản thiết kế mẫu">
+                </div>
+            </div>
+        </div>
+        <div class="builder-area">
+            <div class="build-grid" id="build-grid"></div>
+            <button id="toggle-day-night-btn" class="back-button" style="background-color: #3498db;"></button>
+        </div>
+        <div class="build-toolbar">
+            <h3>Hộp Công Cụ</h3>
+            <div class="tool-grid" id="tool-grid"></div>
+        </div>
+    </div>
+    
+    <a href="#" id="back-to-menu-btn" class="back-button" style="display:none;">Về Menu Chính</a>
+    <a href="thanh-pho-sang-tao.html" id="back-to-hub-btn" class="back-button">Về Thành Phố Sáng Tạo</a>
+    <audio id="place-sound" src="https://www.myinstants.com/media/sounds/pop-sound-effect.mp3" preload="auto"></audio>
+    <audio id="win-sound" src="https://www.myinstants.com/media/sounds/level-win.mp3" preload="auto"></audio>
+    <audio id="bg-music" src="https://www.chosic.com/wp-content/uploads/2021/04/And-So-It-Begins-Inspired-By-Crush-Sometimes.mp3" loop preload="auto"></audio>
+
+    <script>
+        // SỬA LỖI: Cung cấp lại toàn bộ Data URI chính xác cho tất cả icon
+        const itemSVGs = {
+            'house': 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2QxNGExZCI+PHBhdGggZD0iTTEwIDIwdi02aDR2Nmg1di04aDNMMTIgMyAtOSA5aDN2OGg1eiIvPjwvc3ZnPg==',
+            'tree': 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iIzI3YWU2MCI+PHBhdGggZD0iTTE3IDE5aC0ydi0zaDJ2M3ptLTQgMEg5di0zaDR2M3ptLTQgMEg1di0zaDR2M3ptOC0xMy45MUwxMi41IDIgOCAzLjA5IDUuMjcgMy41IDQgNC43N2wyLjczIDEuNXpNMTAgMTNoNGExIDEgMCAwIDAtMSAxdjFoLTJWMTNhMSAxIDAgMCAwLTEtMXptMi00YTQgNCAwIDAgMC00IDRoOGE0IDQgMCAwIDAtNC00em02LjczIDEuNUwyMCA5LjIzIDE4LjczIDggMTYgOS41bC0yLjczLTEuNS0xLjI3IDEuMjdMMTQuNSAxMmgwLjc4YzEuMjEgMCAyLjIyLjggMi41MiAxLjkzTDE5IDExLjVsMS4yNyAxLjI3IDIuNzMtMS41eiIvPjwvc3ZnPg==',
+            'road': 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iIzM0NDk1ZSI+PHBhdGggZD0iTTE4IDRoLTJ2NGgyVjR6bS01IDBoLTJ2NGgyVjR6TTggNEg2djRoMlY0em0xMCA2aC0ydjRoMnYtNHptLTUgMGgtMnY0aDJ2LTR6TTggMTBIOHY0aDJ2LTR6bTEwIDZoLTJ2NGgydi00em0tNSAwSDEwdjRoMnYtNHptLTQgMEg2djRoMnYtNHoiLz48L3N2Zz4=',
+            'school': 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iIzM0OThkYiI+PHBhdGggZD0iTTEyIDMgMSAxMy43TDMgOS4wOXY2LjVoMiBWMTMuN2w3IDMuNXYyLjE1bC03LTMuNXYzLjI0bDEwLjMyIDUuNjhsMi0xLjA5TDkgNC41bDMtMS42NCAzIDEuNjQgNC43MyAyLjU2TDEyIDkuNTZ6Ii8+PC9zdmc+',
+            'building': 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iIzk1NTk2ZCI+PHBhdGggZD0iTTE5IDNINWMtMS4xIDAtMiAuOS0yIDJ2MTRjMCAxLjEuOSAyIDIgMmgxNGMxLjEgMCAyLS45IDItMlY1YzAtMS4xLS45LTItMi0yem0tNyAwaDN2NGgtM1Yzem0tNCAwaDN2NGgtM1Yzem0tMyA4aDN2NGgtM1YxMXptNCAwaDN2NGgtM1YxMXptNCAwaDN2NGgtM1YxMXptLTIgNmgtM3Y0aDN2LTN6Ii8+PC9zdmc+',
+            'stadium': 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2Y0NTEwMCI+PHBhdGggZD0iTTE3LjUgMjJoMi4xOGwtMi41LTJoLTEuNDZMMTMuNSAyMmg0em0tMTEgMEg4LjY4bC0yLjUtMkg0LjcxbDIuNzkgMnpNMjIgMTN2M2gtMnYtM2gyem0wIDV2M2gtMnYtM2gyem0tMy41IDBoLTExIFY1bDUuNS0zIDUuNSAzVjE4ek00IDV2M0gyVjVoMnptMCA1djNIMlYxMGgyem0wIDV2M0gyVjE1aDJ6Ii8+PC9zdmc+',
+            'airport': 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iIzdkN2Q3ZCI+PHBhdGggZD0iTTEwLjUgOS4zNlYzbDEuNSA0LjUgNi41IDYuNS0yLjM2IDIuMzYtNS4xNC0xLjdMMTAuNSA5LjM2ek0xMyAxNWwtMi04LTQgNCA2IDZ6TTIxIDE2djJoLTd2LTJoN3ptLTgtMTFMMTggMTFsLTUtMS02LTZ6Ii8+PC9zdmc+',
+            'eraser': 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2Y0NDMzNiI+PHBhdGggZD0iTTE5IDYuNDFMMTcuNTkgNSA1IDEwLjU5IDEyIDUuNTkgMTcgMTIgNi40MSA1IDUgNi40MSAxMC41OSAxMiA1IDE3LjU5IDE5IDEzLjQxIDEyIDE3LjU5IDE5IDEzLjQxIDEyIDE5IDYuNDF6Ii8+PC9zdmc+'
+        };
+        
+        const missions = [
+            { level: 1, type: 'count', title: 'Khu Phố Nhỏ', description: 'Hãy xây dựng các công trình sau:', requirements: { 'house': 3, 'road': 8 }, happiness: 10, points: 50, unlocks: null },
+            { level: 2, type: 'count', title: 'Thêm Cây Xanh', description: 'Một thành phố xanh sạch đẹp!', requirements: { 'house': 5, 'tree': 8 }, happiness: 25, points: 75, unlocks: 'school' },
+            { 
+              level: 3, type: 'template', title: 'Nhà Gần Công Viên', description: 'Hãy xây nhà và đường đúng theo bản thiết kế nhé!', points: 150, 
+              template: [ 
+                { item: 'tree', r: 8, c: 8 }, { item: 'tree', r: 8, c: 11 }, { item: 'tree', r: 11, c: 8 }, { item: 'tree', r: 11, c: 11 }, 
+                { item: 'house', r: 7, c: 9 }, { item: 'house', r: 7, c: 10 }, 
+                { item: 'road', r: 12, c: 9 }, { item: 'road', r: 12, c: 10 } 
+              ],
+              blueprintImage: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAACWCAYAAAARPsBsAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAARDSURBVHhe7d1NCoAwEAXQCqf//7k9lEBBUqhdhIeK8UJOdHYBCBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgSBC/58+ff/n44YcflpWVnZGREQAAYKUA/P79e/Pmzb/+9a9/fHx8/v777+fOnTt37lxycnJ/f/+FCxfu7u5KS0sTEhJ+/fXXJSUlpaWlFRUVHTt27Orq+sQTT1xdXYGBgQUFBdXV1dXV1ampqZGRkeHh4Y6OjgIDA5OTkz09PZWVlRkZGWVlZQkJCYGBgREREbW1tVlZWXFxcQUFBQkJCWFhYUlJSaGhocHExEBAQMDAwICAgFBQUQUFBTk5OGBgYsN/v9/tLS0sEAgGAwWBmZuaPP/4YHx8fHx8fHx+fPXs2MjIyPj4+Ojp69+7daWlpTU1NTU1NQUFBcXFxaWlpREREERER5eXlRUVFBQUFXV1dAQEBVVVVNTU1AQEBAQEBcXFxkZGRcXFxfX19ZWVlAQEBTU1NUFAQGxubnp4eHx8fFxcXHh4eERERKysrKysrNTU1NTU1RUVFWlpaXl5eUlKSlJQUFRUVERFRVlaWl5f39fU1NTVxcXFpaWmRkZGRkRH5+fnZ2dnJycmxsbHh4eHFxcWFhYXl5eXl5eXp6enZ2dkBAQE9PT0FBQUFBQUFBQUVFRUVFRUFBQWlpaVVVVXt7e3t7e2VlZXV1dXR0dFhYWFhYWGRkZFpaWnZ2dnJycnR0dGZmZmxsbGJiYmJiYnh4eHh4eHh4eHd3dwUFBQEBASEhIREREVFRUVFRUVFRUVFRUVFRUVBQUNjY2ERERERERFBQUEJCQkpKSlxcXFxcXFhYWFhYWExMTExMTFhYWFxcXFJSUpKSklBQUFBQUFxcXGJiYmJiYmBgYHFxcaWlpWVlZTU1NRUVFVVVVQEBAdHR0TU1NaWlpQUFBVVVVUVFRREREQEBASEhISEhISEgICAgLS0tNTU1NTU1VVVVVVVVVVVVVVVVVVVVdXFxcXFxcXFxcXFxcXFxcXFxcXFxZWVlZWUlJSWlpaampqampqXFxcXFxcnJycnJycjIyMiIiIiIiISEhISEhIBAQERERERUVFRUFBQUFBQUFBQUFBQUFBQXV1dWpqampqampqampqampqampqa2trawsLCwsLC4uLi4uLi4uLi4uLi4uLi4uLiwsLCwsLKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKysrKyv8LwYQYAC3/R4YLSK+6QAAAABJRU5ErkJggg==',
+              unlocks: 'building'
+            },
+            { level: 4, type: 'count', title: 'Thành Phố Nhộn Nhịp', description: 'Phát triển thành phố với nhà cao tầng.', requirements: { 'building': 3, 'house': 5, 'road': 15 }, happiness: 70, points: 150, unlocks: 'stadium' },
+        ];
+        const PROGRESS_KEY = 'builderGameProgress';
+
+        const grid = document.getElementById('build-grid');
+        const happinessEl = document.getElementById('happiness-score');
+        const resetBtn = document.getElementById('reset-progress-btn');
+        const placeSound = document.getElementById('place-sound');
+        const winSound = document.getElementById('win-sound');
+        
+        let selectedItem = 'house', isMouseDown = false, currentLevel = 1, unlockedItems = ['house', 'tree', 'road', 'eraser'];
+        let gridCells = [], currentMode = 'challenge', isNight = false;
+
+        async function addScore(points, activity) { 
+            try { await fetch('/api/user/add-score', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ points, activity }) }); } catch (e) { console.error('Failed to add score:', e); }
+        }
+        function loadProgress() {
+            const saved = JSON.parse(localStorage.getItem(PROGRESS_KEY) || '{}');
+            currentLevel = saved.level || 1;
+            unlockedItems = saved.items || ['house', 'tree', 'road', 'eraser'];
+        }
+        function saveProgress() { localStorage.setItem(PROGRESS_KEY, JSON.stringify({ level: currentLevel, items: unlockedItems })); }
+        function showMenu() {
+            document.getElementById('mode-selection').style.display = 'block';
+            document.getElementById('game-container').style.display = 'none';
+            document.getElementById('back-to-menu-btn').style.display = 'none';
+            document.getElementById('back-to-hub-btn').style.display = 'inline-block';
+            document.getElementById('bg-music').pause();
+            isNight = false; 
+            grid.classList.remove('night-mode');
+        }
+
+        function setupMode(mode) {
+            currentMode = mode;
+            document.getElementById('mode-selection').style.display = 'none';
+            document.getElementById('game-container').style.display = 'flex';
+            document.getElementById('back-to-menu-btn').style.display = 'inline-block';
+            document.getElementById('back-to-hub-btn').style.display = 'none';
+            document.getElementById('bg-music').play().catch(()=>{});
+            
+            buildToolbar();
+            resetGrid(mode === 'creative' ? 30 : 20);
+
+            if (mode === 'challenge') {
+                document.getElementById('mission-panel').style.display = 'block';
+                loadMission();
+            } else {
+                document.getElementById('mission-panel').style.display = 'none';
+                document.getElementById('preview-panel').style.display = 'none';
+                alert("Chào mừng đến chế độ Sáng tạo! Hãy dùng các vật phẩm đã mở khóa để xây thành phố trong mơ nhé!");
+            }
+            updateDayNightButton();
+        }
+        
+        function loadMission() {
+            resetBtn.style.display = 'none';
+            if (currentLevel > missions.length) {
+                document.getElementById('mission-title').textContent = 'XUẤT SẮC!';
+                document.getElementById('mission-description').textContent = 'Bạn đã hoàn thành tất cả!';
+                document.getElementById('mission-requirements').innerHTML = '<li>🎉 Chúc mừng Nhà Quy Hoạch! 🎉</li>';
+                happinessEl.style.display = 'none';
+                grid.style.pointerEvents = 'none';
+                resetBtn.style.display = 'block';
+                document.getElementById('preview-panel').style.display = 'none';
+                return;
+            }
+            grid.style.pointerEvents = 'auto';
+            const mission = missions[currentLevel - 1];
+            document.getElementById('mission-title').textContent = `Cấp ${mission.level}: ${mission.title}`;
+            document.getElementById('mission-description').textContent = mission.description;
+
+            if (mission.type === 'template') {
+                document.getElementById('preview-panel').style.display = 'block';
+                document.getElementById('happiness-score').style.display = 'none';
+                document.getElementById('preview-image').src = mission.blueprintImage;
+                document.getElementById('mission-requirements').innerHTML = `<button id="check-template-btn" class="back-button" style="width:100%; margin-top: 10px;">Kiểm Tra Thiết Kế</button>`;
+                document.getElementById('check-template-btn').onclick = checkTemplateWin;
+            } else {
+                document.getElementById('preview-panel').style.display = 'none';
+                document.getElementById('happiness-score').style.display = 'block';
+                updateCountProgress();
+            }
+        }
+
+        function updateCountProgress() {
+            if (currentMode !== 'challenge' || currentLevel > missions.length || missions[currentLevel-1].type !== 'count') return;
+            const mission = missions[currentLevel - 1];
+            const counts = {};
+            gridCells.forEach(cell => { if (cell.dataset.type) counts[cell.dataset.type] = (counts[cell.dataset.type] || 0) + 1; });
+            
+            const happiness = calculateHappiness();
+            happinessEl.innerHTML = `😃 ${happiness} / ${mission.happiness}`;
+
+            let reqHTML = '<h4>Yêu cầu:</h4><ul>';
+            let allTasksCompleted = true;
+            for (const item in mission.requirements) {
+                const required = mission.requirements[item];
+                const current = counts[item] || 0;
+                reqHTML += `<li class="${current >= required ? 'completed-task' : ''}"><img src="${itemSVGs[item]}" style="width:20px; height:20px; vertical-align: middle; margin-right: 5px;">: ${Math.min(current, required)} / ${required}</li>`;
+                if (current < required) allTasksCompleted = false;
+            }
+            reqHTML += '</ul>';
+            document.getElementById('mission-requirements').innerHTML = reqHTML;
+            
+            if (allTasksCompleted && happiness >= mission.happiness) {
+                handleMissionComplete();
+            }
+        }
+        
+        function checkTemplateWin() {
+            const mission = missions[currentLevel - 1];
+            let isCorrect = true;
+            
+            const userItemCount = gridCells.filter(c => c.dataset.type && c.dataset.type !== 'eraser').length;
+            if (userItemCount !== mission.template.length) { isCorrect = false; }
+
+            if (isCorrect) {
+                for (const req of mission.template) {
+                    const index = req.r * 20 + req.c;
+                    if (!gridCells[index] || gridCells[index].dataset.type !== req.item) { isCorrect = false; break; }
+                }
+            }
+            
+            if (isCorrect) { handleMissionComplete(); } 
+            else { alert('Chưa chính xác rồi! Hãy xem lại bản thiết kế và thử lại nhé.'); }
+        }
+
+        function handleMissionComplete() {
+            grid.style.pointerEvents = 'none';
+            const mission = missions[currentLevel - 1];
+            addScore(mission.points, `Hoàn thành nhiệm vụ quy hoạch cấp ${currentLevel}`);
+            winSound.play().catch(()=>{});
+            confetti({ particleCount: 150, spread: 90, origin: { y: 0.6 } });
+            
+            setTimeout(() => {
+                alert(`🎉 Chúc mừng! Bạn đã hoàn thành Cấp ${currentLevel}!`);
+                if (mission.unlocks && !unlockedItems.includes(mission.unlocks)) {
+                    unlockedItems.push(mission.unlocks);
+                    alert(`Vật phẩm mới đã được mở khóa: ${mission.unlocks.toUpperCase()}!`);
+                }
+                currentLevel++;
+                saveProgress();
+                resetGrid(20);
+                loadMission();
+            }, 1500);
+        }
+
+        function calculateHappiness() {
+            let score = 0;
+            const size = Math.sqrt(gridCells.length);
+            for(let i=0; i<gridCells.length; i++) {
+                const cell = gridCells[i];
+                if (cell.dataset.type === 'house' || cell.dataset.type === 'building') {
+                    const neighbors = getNeighbors(i, size);
+                    let hasRoad = false;
+                    neighbors.forEach(n => {
+                        if (n) {
+                            if (n.dataset.type === 'road') hasRoad = true;
+                            if (n.dataset.type === 'school') score += 3;
+                            if (n.dataset.type === 'tree') score += 1;
+                            if (n.dataset.type === 'stadium') score += 5;
+                        }
+                    });
+                    if (hasRoad) score += 2; else score -= 5;
+                    if (cell.dataset.type === 'building') score += 2;
+                }
+            }
+            return score;
+        }
+
+        function getNeighbors(i, size) {
+            const cells = []; const r = Math.floor(i / size), c = i % size;
+            if (r > 0) cells.push(gridCells[i - size]); if (r < size - 1) cells.push(gridCells[i + size]);
+            if (c > 0) cells.push(gridCells[i - 1]); if (c < size - 1) cells.push(gridCells[i + 1]);
+            return cells;
+        }
+        
+        function buildToolbar() {
+            const toolGrid = document.getElementById('tool-grid');
+            toolGrid.innerHTML = '';
+            const allItems = ['house', 'tree', 'road', 'school', 'building', 'stadium', 'airport', 'eraser'];
+            
+            allItems.forEach(key => {
+                const isUnlocked = unlockedItems.includes(key);
+                const itemDiv = document.createElement('div');
+                itemDiv.className = 'tool-item';
+                if (!isUnlocked && currentMode === 'challenge') itemDiv.classList.add('locked');
+                if (key === selectedItem) itemDiv.classList.add('selected');
+                itemDiv.dataset.item = key === 'eraser' ? '' : key;
+                itemDiv.innerHTML = `<img src="${itemSVGs[key]}" alt="${key}" />`;
+                itemDiv.onclick = () => {
+                    if (isUnlocked || currentMode === 'creative') {
+                        document.querySelector('.tool-item.selected')?.classList.remove('selected');
+                        itemDiv.classList.add('selected');
+                        selectedItem = itemDiv.dataset.item;
+                    } else { alert("Bạn cần hoàn thành thử thách để mở khóa vật phẩm này!"); }
+                };
+                toolGrid.appendChild(itemDiv);
+            });
+        }
+
+        function resetGrid(size) {
+            grid.innerHTML = ''; gridCells = [];
+            grid.style.gridTemplateColumns = `repeat(${size}, 35px)`;
+            grid.style.width = `${size * 35}px`; grid.style.height = `${size * 35}px`;
+            for (let i = 0; i < size * size; i++) {
+                const cell = document.createElement('div');
+                cell.classList.add('grid-cell');
+                cell.addEventListener('mousedown', (e) => { isMouseDown = true; placeItem(e.target); });
+                cell.addEventListener('mouseover', (e) => { if (isMouseDown) placeItem(e.target); });
+                grid.appendChild(cell); gridCells.push(cell);
+            }
+            if(currentMode === 'challenge') loadMission();
+        }
+        
+        document.addEventListener('mouseup', () => { isMouseDown = false; });
+        
+        function placeItem(cell) {
+            const currentType = cell.dataset.type || '';
+            const newType = selectedItem || '';
+            if (currentType === newType) return;
+            cell.dataset.type = newType;
+            cell.innerHTML = newType ? `<img src="${itemSVGs[newType]}" />` : '';
+            placeSound.currentTime = 0; placeSound.play().catch(()=>{});
+            if (currentMode === 'challenge' && missions[currentLevel-1] && missions[currentLevel-1].type === 'count') {
+                updateCountProgress();
+            }
+        }
+        
+        resetBtn.onclick = () => {
+            if (confirm('Bạn có chắc muốn xóa tiến trình và chơi lại từ đầu không?')) {
+                localStorage.removeItem(PROGRESS_KEY);
+                loadProgress();
+                resetGrid(20);
+                buildToolbar();
+                loadMission();
+            }
+        };
+
+        const toggleDayNightBtn = document.getElementById('toggle-day-night-btn');
+        toggleDayNightBtn.addEventListener('click', () => {
+            isNight = !isNight;
+            grid.classList.toggle('night-mode', isNight);
+            updateDayNightButton();
+        });
+        function updateDayNightButton() { toggleDayNightBtn.innerHTML = isNight ? 'Chuyển sang NGÀY ☀️' : 'Chuyển sang ĐÊM 🌃'; }
+        
+        document.getElementById('challenge-mode-btn').onclick = () => { loadProgress(); setupMode('challenge'); };
+        document.getElementById('creative-mode-btn').onclick = () => { loadProgress(); setupMode('creative'); };
+        document.getElementById('back-to-menu-btn').onclick = (e) => { e.preventDefault(); showMenu(); };
+    </script>
+</body>
+</html>

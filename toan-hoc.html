@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>Đấu Toán Siêu Tốc</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="stylesheet" href="style.css">
+    <style>
+        .math-game-container { max-width: 600px; margin: 20px auto; background: white; padding: 30px; border-radius: 20px; box-shadow: 0 5px 15px rgba(0,0,0,0.1); }
+        .grade-selection { display: flex; flex-wrap: wrap; justify-content: center; gap: 15px; }
+        .grade-btn { padding: 15px 25px; font-size: 1.1rem; }
+        
+        #game-area { display: none; text-align: center; }
+        #question { font-size: 2rem; font-weight: bold; margin: 20px 0; }
+        .options-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+        .option-btn { padding: 20px; font-size: 1.5rem; background: #3498db; color: white; border: none; border-radius: 10px; cursor: pointer; }
+        .option-btn:hover { background: #2980b9; }
+        .option-btn:disabled { background: #95a5a6; cursor: not-allowed; }
+        .option-btn.correct { background: #2ecc71; }
+        .option-btn.incorrect { background: #e74c3c; }
+        
+        .score-board { display: flex; justify-content: space-around; font-size: 1.2rem; margin-top: 20px; }
+        #player1-score, #player2-score { font-weight: bold; }
+    </style>
+</head>
+<body class="challenge-arena-bg">
+    <h1 class="page-header header-challenge">⚡ Đấu Toán Siêu Tốc ⚡</h1>
+
+    <div class="math-game-container" id="selection-area">
+        <h2>Chọn Lớp</h2>
+        <div class="grade-selection">
+            <button class="back-button grade-btn" onclick="selectGrade(1)">Lớp 1</button>
+            <button class="back-button grade-btn" onclick="selectGrade(2)">Lớp 2</button>
+            <button class="back-button grade-btn" onclick="selectGrade(3)">Lớp 3</button>
+            <button class="back-button grade-btn" onclick="selectGrade(4)">Lớp 4</button>
+            <button class="back-button grade-btn" onclick="selectGrade(5)">Lớp 5</button>
+        </div>
+        <p id="status-message" style="font-weight: bold; margin-top: 20px;"></p>
+    </div>
+
+    <div class="math-game-container" id="game-area">
+        <div class="score-board">
+            <div><span id="player1-name">Bạn</span>: <span id="player1-score">0</span></div>
+            <div><span id="player2-name">Đối thủ</span>: <span id="player2-score">0</span></div>
+        </div>
+        <div id="question">Câu hỏi sẽ hiện ở đây...</div>
+        <div class="options-grid" id="options-container">
+            <button class="option-btn">A</button>
+            <button class="option-btn">B</button>
+            <button class="option-btn">C</button>
+            <button class="option-btn">D</button>
+        </div>
+    </div>
+    
+    <a href="dau-truong-thu-thach.html" class="back-button">Về Đấu Trường</a>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        const selectionArea = document.getElementById('selection-area');
+        const gameArea = document.getElementById('game-area');
+        const statusMessage = document.getElementById('status-message');
+        const questionEl = document.getElementById('question');
+        const optionsContainer = document.getElementById('options-container');
+        const player1NameEl = document.getElementById('player1-name');
+        const player1ScoreEl = document.getElementById('player1-score');
+        const player2NameEl = document.getElementById('player2-name');
+        const player2ScoreEl = document.getElementById('player2-score');
+        
+        let socket = null;
+        let myRoom = '';
+
+        function selectGrade(grade) {
+            // (Đã xóa logic lỗi)
+            
+            statusMessage.textContent = `Đang tìm đối thủ lớp ${grade}...`;
+            if (socket) socket.disconnect();
+            
+            socket = io();
+            
+            socket.on('connect', () => {
+                socket.emit('findMathMatch', { grade: grade });
+            });
+            
+            socket.on('statusUpdate', (data) => {
+                statusMessage.textContent = data.message;
+            });
+            
+            socket.on('matchFound', (data) => {
+                myRoom = data.room;
+                selectionArea.style.display = 'none';
+                gameArea.style.display = 'block';
+                updateScoreboard(data.players);
+            });
+            
+            socket.on('newQuestion', (data) => {
+                questionEl.textContent = `Câu ${data.round}/10: ${data.question}`;
+                optionsContainer.innerHTML = '';
+                data.options.forEach(option => {
+                    const btn = document.createElement('button');
+                    btn.className = 'option-btn';
+                    btn.textContent = option;
+                    btn.onclick = () => submitAnswer(option, btn);
+                    optionsContainer.appendChild(btn);
+                });
+            });
+            
+            socket.on('answerResult', (data) => {
+                const buttons = optionsContainer.getElementsByTagName('button');
+                for (let btn of buttons) {
+                    btn.disabled = true;
+                    if (btn.textContent === data.correctAnswer) {
+                        btn.classList.add('correct');
+                    } else if (btn.classList.contains('selected')) {
+                        btn.classList.add('incorrect');
+                    }
+                }
+            });
+            
+            socket.on('roundResult', (data) => {
+                updateScoreboard(data.players);
+            });
+            
+            socket.on('gameOver', (data) => {
+                const players = Object.values(data.players);
+                let message = "Hòa nhau!";
+                if (players[0].score > players[1].score) {
+                    message = `${players[0].name} thắng!`;
+                } else if (players[1].score > players[0].score) {
+                    message = `${players[1].name} thắng!`;
+                }
+                questionEl.textContent = "KẾT THÚC!";
+                optionsContainer.innerHTML = `<p style="font-size: 1.5rem;">${message}</p>`;
+                // Server đã tự động cộng điểm cho người thắng
+            });
+            
+            socket.on('opponentLeft', () => {
+                alert('Đối thủ đã thoát!');
+                gameArea.style.display = 'none';
+                selectionArea.style.display = 'block';
+                statusMessage.textContent = 'Đối thủ đã thoát. Bạn có thể tìm trận mới.';
+                // Server KHÔNG cộng điểm khi đối thủ thoát, nên client cũng không cần gọi
+            });
+        }
+        
+        function submitAnswer(option, btn) {
+            btn.classList.add('selected'); 
+            socket.emit('submitAnswer', { room: myRoom, answer: option });
+            const buttons = optionsContainer.getElementsByTagName('button');
+            for (let b of buttons) {
+                b.disabled = true; 
+            }
+        }
+        
+        function updateScoreboard(players) {
+            if (!socket) return; 
+            const myId = socket.id;
+            const opponentId = Object.keys(players).find(id => id !== myId);
+            
+            if (players[myId]) {
+                player1NameEl.textContent = "Bạn";
+                player1ScoreEl.textContent = players[myId].score;
+            }
+            
+            if (opponentId && players[opponentId]) {
+                player2NameEl.textContent = players[opponentId].name;
+                player2ScoreEl.textContent = players[opponentId].score;
+            }
+        }
+<script src="/socket.io/socket.io.js"></script>
+    <script src="global-client.js"></script>
+
+        // --- THAY ĐỔI: ĐÃ XÓA HÀM addScore() KHÔNG AN TOÀN ---
+        
+    </script>
+</body>
+</html>
